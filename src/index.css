@@ -1,0 +1,219 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-ink: #0b0f19;
+  --color-ink-muted: #525d6d;
+  --color-ink-subtle: #7a8595;
+  --color-canvas: #ffffff;
+  --color-surface: #f7f8fa;
+  --color-surface-elevated: #fcfcfd;
+  --color-line: #e6e9ef;
+  --color-accent: #2563eb;
+  --color-accent-hover: #1d4ed8;
+  --color-accent-violet: #6d28d9;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button, a, [role="button"] {
+    cursor: pointer;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp subtle hero aura (restrained blue/violet wash on white) */
+.hero-aura {
+  background:
+    radial-gradient(60% 48% at 22% 18%, rgba(37, 99, 235, 0.08) 0%, rgba(37, 99, 235, 0) 70%),
+    radial-gradient(50% 42% at 78% 12%, rgba(109, 40, 217, 0.065) 0%, rgba(109, 40, 217, 0) 68%),
+    radial-gradient(45% 40% at 50% 90%, rgba(37, 99, 235, 0.04) 0%, rgba(255, 255, 255, 0) 72%);
+}
+
+/* Subtle architectural grid hairline */
+.bg-fine-grid {
+  background-image:
+    linear-gradient(to right, rgba(11, 15, 25, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(11, 15, 25, 0.035) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+.glass-surface {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.elevation-soft {
+  box-shadow:
+    0 1px 2px rgba(11, 15, 25, 0.035),
+    0 12px 32px -12px rgba(11, 15, 25, 0.08);
+}
+
+.elevation-card {
+  box-shadow: 0 1px 2px rgba(11, 15, 25, 0.03), 0 4px 16px -6px rgba(11, 15, 25, 0.05);
+}
+
+/* OSCAR lightweight GPU-composited animations */
+@keyframes oscarFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
+}
+
+@keyframes oscarBlink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.12); }
+}
+
+@keyframes oscarRingPulse {
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50% { opacity: 0.8; transform: scale(1.06); }
+}
+
+@keyframes oscarBarWave {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+.oscar-float {
+  animation: oscarFloat 4.2s ease-in-out infinite;
+}
+
+.oscar-blink {
+  transform-origin: center;
+  animation: oscarBlink 5.4s ease-in-out infinite;
+}
+
+.oscar-ring {
+  transform-origin: center;
+  animation: oscarRingPulse 2.2s ease-in-out infinite;
+}
+
+.oscar-bar-1 { transform-origin: bottom; animation: oscarBarWave 0.75s ease-in-out infinite; }
+.oscar-bar-2 { transform-origin: bottom; animation: oscarBarWave 0.75s ease-in-out 0.15s infinite; }
+.oscar-bar-3 { transform-origin: bottom; animation: oscarBarWave 0.75s ease-in-out 0.3s infinite; }
+
+/* Bilingual Voice Recorder Animations */
+@keyframes voicePulseRing {
+  0% { transform: scale(0.92); opacity: 0.65; }
+  70% { transform: scale(1.42); opacity: 0; }
+  100% { transform: scale(1.42); opacity: 0; }
+}
+
+@keyframes voiceWave {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(1); }
+}
+
+.voice-pulse-ring {
+  animation: voicePulseRing 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.voice-pulse-ring-delayed {
+  animation: voicePulseRing 1.6s cubic-bezier(0.16, 1, 0.3, 1) 0.55s infinite;
+}
+
+.voice-eq-bar {
+  transform-origin: center;
+  animation: voiceWave 0.85s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oscar-float,
+  .oscar-blink,
+  .oscar-ring,
+  .oscar-bar-1,
+  .oscar-bar-2,
+  .oscar-bar-3,
+  .voice-pulse-ring,
+  .voice-pulse-ring-delayed,
+  .voice-eq-bar {
+    animation: none;
+  }
+}
+
+/* Minimalist scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(11, 15, 25, 0.14);
+  border-radius: 999px;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(11, 15, 25, 0.24);
+}
+
+/* Variation 2: Dark Precision Command-Center Workspace Theme */
+.bos-v2 {
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Space Mono", ui-monospace, SFMono-Regular, monospace;
+  font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: #0d0f12;
+  color: #edeff5;
+}
+
+.bos-v2 h1,
+.bos-v2 h2,
+.bos-v2 h3,
+.bos-v2 h4,
+.bos-v2 h5,
+.bos-v2 h6 {
+  font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.bos-v2-backdrop {
+  background:
+    radial-gradient(ellipse at 80% 0%, rgba(37, 99, 235, 0.08) 0%, transparent 60%),
+    radial-gradient(circle at 10% 90%, rgba(16, 185, 129, 0.04) 0%, transparent 40%),
+    #0d0f12;
+}
+
+.bos-v2-metric {
+  position: relative;
+}
+
+.bos-v2-metric::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, #343c4e, transparent);
+}
+
+.bos-v2 ::-webkit-scrollbar-thumb {
+  background: #262b35;
+}
+.bos-v2 ::-webkit-scrollbar-thumb:hover {
+  background: #343c4e;
+}
+

@@ -1,0 +1,6 @@
+{
+  "name": "BusinessOS",
+  "description": "Everything your business needs. One intelligent operating system unifying CRM, finance, marketing, analytics, tasks, customer support, and an AI business assistant.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
