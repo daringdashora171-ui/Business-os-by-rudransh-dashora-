@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
+  Calculator,
   Check,
   Copy,
+  Globe,
   Loader2,
   Mic,
   MicOff,
@@ -18,7 +21,9 @@ import {
 } from 'lucide-react';
 import { Button, Textarea } from '../ui/primitives';
 import { FormattedMessage } from '../ui/FormattedMessage';
+import { CitationsList } from '../ui/CitationsList';
 import { getVoiceStateLabel, VoiceLanguageToggle, VoiceWaveform } from '../ui/VoiceEffect';
+import { ResearchToolsModal, type ResearchToolTab } from './ResearchToolsModal';
 import { authFetch } from '../../lib/firebase';
 import { readSseStream } from '../../lib/sse';
 import { useVoiceEngine } from '../../lib/use-voice-engine';
@@ -94,6 +99,7 @@ export function AiAssistantView({
   const [prompt, setPrompt] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
+  const [researchModalTab, setResearchModalTab] = useState<ResearchToolTab | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [streaming, setStreaming] = useState(false);
@@ -605,6 +611,36 @@ export function AiAssistantView({
             <span className="hidden md:inline">{autoSpeak ? 'Voice On' : 'Voice Off'}</span>
           </button>
 
+          <div className="flex items-center gap-1 border-r border-[#222733] pr-2 mr-0.5">
+            <button
+              type="button"
+              onClick={() => setResearchModalTab('research')}
+              title="Live cited expert research (CA, CFA, CS, tax, law)"
+              className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-[#222733] bg-[#14171E] text-xs text-[#EDEFF5] hover:border-[#2563EB]/60 hover:text-white transition-colors"
+            >
+              <Globe className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="hidden xl:inline">Research</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setResearchModalTab('calculator')}
+              title="Deterministic financial calculator (Ratios, DCF, NPV/IRR, Break-Even, Bonds, Z-Score)"
+              className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-[#222733] bg-[#14171E] text-xs text-[#EDEFF5] hover:border-[#2563EB]/60 hover:text-white transition-colors"
+            >
+              <Calculator className="w-3.5 h-3.5 text-blue-400" />
+              <span className="hidden xl:inline">Calc</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setResearchModalTab('knowledge')}
+              title="Workspace & global knowledge base documents"
+              className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-[#222733] bg-[#14171E] text-xs text-[#EDEFF5] hover:border-[#2563EB]/60 hover:text-white transition-colors"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-violet-400" />
+              <span className="hidden xl:inline">Docs</span>
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => {
@@ -770,6 +806,13 @@ export function AiAssistantView({
                 )}
 
                 <FormattedMessage content={msg.content} />
+                {!isUser && (msg.citations?.length || msg.researchMeta) ? (
+                  <CitationsList
+                    citations={msg.citations}
+                    researchMeta={msg.researchMeta}
+                    variant="dark"
+                  />
+                ) : null}
               </div>
             );
           })
@@ -988,6 +1031,14 @@ export function AiAssistantView({
           </div>
         )}
       </form>
+
+      {researchModalTab && (
+        <ResearchToolsModal
+          business={business}
+          initialTab={researchModalTab}
+          onClose={() => setResearchModalTab(null)}
+        />
+      )}
     </div>
   );
 }

@@ -34,6 +34,7 @@ import {
 } from '../../lib/voice';
 import { cn } from '../../lib/utils';
 import { FormattedMessage } from '../ui/FormattedMessage';
+import { CitationsList } from '../ui/CitationsList';
 import { getVoiceStateLabel, VoiceLanguageToggle, VoiceWaveform } from '../ui/VoiceEffect';
 import { OscarAvatar, type OscarState } from './OscarAvatar';
 import type { AdminSection, OscarChatMessage, OscarPendingAction, OscarToolEvent } from '../../types';
@@ -571,6 +572,13 @@ export function OscarPanel({
                     )}
                   >
                     <FormattedMessage content={msg.content} />
+                    {!isUser && (msg.citations?.length || msg.researchMeta) ? (
+                      <CitationsList
+                        citations={msg.citations}
+                        researchMeta={msg.researchMeta}
+                        variant="auto"
+                      />
+                    ) : null}
                     {!isUser && (
                       <div className="mt-1.5 flex items-center justify-end gap-2">
                         <button

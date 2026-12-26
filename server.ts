@@ -51,6 +51,9 @@ import {
 } from './src/lib/gemini-server.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminRouter, publicCmsRouter, webhookRouter } from './src/routes/admin-routes.ts';
+import { adminResearchRouter, businessResearchRouter } from './src/routes/research-routes.ts';
+import { runFinancialAnalysis } from './src/lib/financial-engine.ts';
+import { ensureResearchSeeded, runExpertResearchQuery, searchKnowledgeBase } from './src/lib/research-engine.ts';
 import { logAuditEvent } from './src/db/admin-queries.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -60,10 +63,17 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '5mb' }));
 
-// Mount enterprise CMS, webhook, and Super Admin routers
+// Ensure approved official regulatory sources are seeded idempotently
+void ensureResearchSeeded().catch((err) => {
+  console.error('Research sources seed notice:', err);
+});
+
+// Mount enterprise CMS, webhook, Research Engine, and Super Admin routers
 app.use('/api', publicCmsRouter);
 app.use('/api/webhooks', webhookRouter);
+app.use('/api/admin/research', adminResearchRouter);
 app.use('/api/admin', adminRouter);
+app.use('/api/businesses/:businessId/research', businessResearchRouter);
 
 // Simple in-memory rate limiter for public demo endpoint
 const demoHits = new Map<string, number[]>();
@@ -1252,7 +1262,10 @@ app.post('/api/businesses/:businessId/ai/chat/stream', requireAuth, async (req: 
     ].join('\n');
 
     const bizId = ctx.business.id;
+    const bizUserId = ctx.user.id;
+    const bizCountry = ctx.business.country;
     const currency = ctx.business.currency;
+    const bizLang = parsed.data.language;
 
     const result = await streamBusinessOscarChat({
       businessContext: contextSummary,
@@ -1379,6 +1392,73 @@ app.post('/api/businesses/:businessId/ai/chat/stream', requireAuth, async (req: 
           }
           return { output: { error: 'Invalid section' }, summary: 'Unknown section' };
         }
+        if (name === 'research_expert_knowledge') {
+          const researchQuery = String(args.query ?? parsed.data.prompt).trim();
+          const resData = await runExpertResearchQuery({
+            scope: 'business',
+            businessId: bizId,
+            userId: bizUserId,
+            query: researchQuery,
+            language: bizLang,
+            jurisdictionOverride: typeof args.jurisdiction === 'string' ? args.jurisdiction : bizCountry,
+            forceLiveSearch: typeof args.forceLiveSearch === 'boolean' ? args.forceLiveSearch : undefined,
+          });
+          return {
+            output: {
+              answer: resData.answer,
+              meta: resData.meta,
+              citationsCount: resData.citations.length,
+              topSources: resData.citations.slice(0, 5).map((c) => ({
+                title: c.title,
+                domain: c.domain,
+                url: c.url,
+                authorityTier: c.authorityTier,
+              })),
+            },
+            summary: `Verified via ${resData.citations.length} source${resData.citations.length === 1 ? '' : 's'} (${resData.meta.jurisdiction})`,
+            citations: resData.citations,
+            researchMeta: resData.meta,
+          };
+        }
+        if (name === 'run_financial_analysis') {
+          const analysisType = String(args.analysisType ?? 'financial_ratios');
+          const inputs = args.inputs && typeof args.inputs === 'object' ? (args.inputs as Record<string, unknown>) : {};
+          const calc = runFinancialAnalysis(analysisType, { currency, ...inputs });
+          return {
+            output: { calculation: calc },
+            summary: `Calculated ${analysisType.replace(/_/g, ' ')}`,
+          };
+        }
+        if (name === 'search_knowledge_base') {
+          const hits = await searchKnowledgeBase({
+            query: String(args.query ?? parsed.data.prompt),
+            businessId: bizId,
+            domain: typeof args.domain === 'string' ? args.domain : undefined,
+            jurisdiction: bizCountry || undefined,
+            limit: 5,
+          });
+          const kbCitations = hits.slice(0, 3).map((h) => ({
+            title: `${h.title} (v${h.versionNumber})`,
+            url: h.sourceUrl || '',
+            domain: h.sourceName,
+            sourceType: 'knowledge_base' as const,
+            authorityTier: 'internal_knowledge_base',
+            jurisdictionMatch: true,
+            publicationDate: h.publicationDate || undefined,
+            effectiveDate: h.effectiveDate || undefined,
+            sectionLabel: h.sectionLabel,
+            retrievedAt: new Date().toISOString().slice(0, 10),
+            snippet: h.content.slice(0, 180),
+          }));
+          return {
+            output: {
+              count: hits.length,
+              hits: hits.map((h) => ({ title: h.title, section: h.sectionLabel, jurisdiction: h.jurisdiction, excerpt: h.content.slice(0, 500) })),
+            },
+            summary: `Matched ${hits.length} KB excerpts`,
+            citations: kbCitations,
+          };
+        }
         return { output: { error: 'Tool not allowed' }, summary: 'Skipped unknown tool' };
       },
     });
@@ -1391,6 +1471,8 @@ app.post('/api/businesses/:businessId/ai/chat/stream', requireAuth, async (req: 
           userId: ctx.user.id,
           role: 'assistant',
           content: result.reply,
+          citationsJson: JSON.stringify(result.citations ?? []),
+          researchMetaJson: JSON.stringify(result.researchMeta ?? {}),
         })
         .returning();
 
@@ -1398,7 +1480,11 @@ app.post('/api/businesses/:businessId/ai/chat/stream', requireAuth, async (req: 
 
       emit({
         type: 'done',
-        assistantMessage: assistantMsg,
+        assistantMessage: {
+          ...assistantMsg,
+          citations: result.citations ?? [],
+          researchMeta: result.researchMeta ?? null,
+        },
         toolActions: result.toolActions,
         navigateTo: result.navigateTo,
         quota: { used: quota.used + 1, limit: quota.limit },

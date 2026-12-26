@@ -674,12 +674,35 @@ export async function clearSampleBusinessData(businessId: number) {
 
 export async function getBusinessAiHistory(businessId: number) {
   try {
-    return await db
+    const rows = await db
       .select()
       .from(aiMessages)
       .where(eq(aiMessages.businessId, businessId))
       .orderBy(asc(aiMessages.createdAt))
       .limit(40);
+    return rows.map((row) => {
+      let citations: unknown[] = [];
+      let researchMeta: Record<string, unknown> | null = null;
+      try {
+        const parsedC = JSON.parse(row.citationsJson || '[]');
+        if (Array.isArray(parsedC)) citations = parsedC;
+      } catch {
+        citations = [];
+      }
+      try {
+        const parsedM = JSON.parse(row.researchMetaJson || '{}');
+        if (parsedM && typeof parsedM === 'object' && Object.keys(parsedM).length > 0) {
+          researchMeta = parsedM as Record<string, unknown>;
+        }
+      } catch {
+        researchMeta = null;
+      }
+      return {
+        ...row,
+        citations,
+        researchMeta,
+      };
+    });
   } catch (error) {
     wrapDbError('getBusinessAiHistory', error);
   }

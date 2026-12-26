@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowLeft,
   Bell,
+  BookOpen,
   Building2,
   Command,
   CreditCard,
@@ -32,6 +33,7 @@ import { AdminNotificationsView } from './AdminNotificationsView';
 import { AdminSettingsView } from './AdminSettingsView';
 import { AdminSecurityView } from './AdminSecurityView';
 import { AdminFounderInboxView } from './AdminFounderInboxView';
+import { AdminResearchView } from './AdminResearchView';
 import type {
   AdminOverviewPayload,
   AdminSection,
@@ -47,6 +49,7 @@ const NAV_ITEMS: Array<{
   { id: 'overview', label: 'Overview', icon: Activity },
   { id: 'users', label: 'Users', icon: Users },
   { id: 'oscar', label: 'OSCAR AI', icon: Sparkles },
+  { id: 'research', label: 'Research Engine', icon: BookOpen },
   { id: 'founder_inbox', label: 'Founder Inbox', icon: Inbox },
   { id: 'businesses', label: 'Businesses', icon: Building2 },
   { id: 'billing', label: 'Billing & Revenue', icon: CreditCard },
@@ -344,6 +347,7 @@ export function SuperAdminShell({
                 onClose={() => setSection('overview')}
               />
             )}
+            {section === 'research' && <AdminResearchView />}
             {section === 'founder_inbox' && (
               <AdminFounderInboxView
                 onUnreadChange={setUnreadFounderCount}

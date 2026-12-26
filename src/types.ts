@@ -117,6 +117,8 @@ export interface AiChatMessage {
   id: number;
   role: 'user' | 'assistant';
   content: string;
+  citations?: ResearchCitation[];
+  researchMeta?: ResearchMeta | null;
   createdAt: string;
 }
 
@@ -230,6 +232,7 @@ export type AdminSection =
   | 'overview'
   | 'users'
   | 'oscar'
+  | 'research'
   | 'founder_inbox'
   | 'businesses'
   | 'billing'
@@ -552,6 +555,8 @@ export interface OscarChatMessage {
   toolActions: OscarToolEvent[];
   pendingAction?: OscarPendingAction | null;
   navigateTo?: AdminSection | null;
+  citations?: ResearchCitation[];
+  researchMeta?: ResearchMeta | null;
   createdAt: string;
 }
 
@@ -636,4 +641,188 @@ export interface FounderProfileCms {
   responseNote?: string;
   socialLinks?: FounderSocialLink[];
 }
+
+// ---------------------------------------------------------------------------
+// Global Expert Knowledge & Live Internet Research Engine Types
+// ---------------------------------------------------------------------------
+
+export type KnowledgeDomain =
+  | 'accounting'
+  | 'finance'
+  | 'corporate_law'
+  | 'taxation'
+  | 'auditing'
+  | 'economics'
+  | 'general';
+
+export interface ResearchCitation {
+  title: string;
+  url: string;
+  domain: string;
+  sourceType: 'live_web' | 'knowledge_base';
+  authorityTier: string;
+  jurisdictionMatch: boolean;
+  publicationDate?: string;
+  effectiveDate?: string;
+  sectionLabel?: string;
+  retrievedAt: string;
+  snippet?: string;
+}
+
+export interface ResearchMeta {
+  domain: KnowledgeDomain;
+  jurisdiction: string;
+  usedLiveSearch: boolean;
+  usedKnowledgeBase: boolean;
+  cacheHit: boolean;
+  researchDate: string;
+  confidenceLevel: 'high' | 'moderate' | 'limited';
+  modelUsed: string;
+  freshnessRequired: boolean;
+  latencyMs: number;
+  professionalReviewRecommended: boolean;
+}
+
+export interface ResearchConfigMap {
+  enabled: boolean;
+  liveSearchEnabled: boolean;
+  geminiGroundingEnabled: boolean;
+  knowledgeBaseEnabled: boolean;
+  preferredModel: 'gemini-helium' | 'gemini-3.5-flash-lite';
+  fastModel: 'gemini-3.5-flash-lite' | 'gemini-helium';
+  defaultThinkingLevel: 'minimal' | 'low' | 'medium' | 'high';
+  autoFreshnessDetection: boolean;
+  cacheTtlMinutes: number;
+  maxDailyResearchPerUser: number;
+  maxCitationsPerAnswer: number;
+  updateScheduleHours: number;
+  domainInstructions: Record<KnowledgeDomain, string>;
+}
+
+export interface KnowledgeSourceRecord {
+  id: number;
+  name: string;
+  domain: string;
+  baseUrl: string;
+  jurisdiction: string;
+  category: string;
+  authorityTier: string;
+  description: string;
+  enabled: boolean;
+  checkFrequencyHours: number;
+  lastCheckedAt: string | null;
+  lastUpdateStatus: string;
+  lastError: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KnowledgeDocumentRecord {
+  id: number;
+  scope: 'global' | 'business';
+  businessId: number | null;
+  uploadedByUserId: number | null;
+  title: string;
+  domain: KnowledgeDomain;
+  jurisdiction: string;
+  sourceName: string;
+  sourceUrl: string;
+  publicationDate: string;
+  effectiveDate: string;
+  versionNumber: number;
+  parentDocumentId: number | null;
+  isLatest: boolean;
+  status: string;
+  mimeType: string;
+  rawSizeBytes: number;
+  summary: string;
+  chunkCount: number;
+  errorMessage: string;
+  licenseNote: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KnowledgeUpdateLogRecord {
+  id: number;
+  sourceId: number | null;
+  sourceName: string;
+  jurisdiction: string;
+  status: 'checked_no_change' | 'update_detected' | 'failed';
+  summary: string;
+  detectedTitle: string;
+  detectedUrl: string;
+  publicationDate: string;
+  createdAt: string;
+}
+
+export interface ResearchSessionRecord {
+  id: number;
+  scope: 'business' | 'admin';
+  businessId: number | null;
+  userId: number | null;
+  query: string;
+  domain: string;
+  jurisdiction: string;
+  modelUsed: string;
+  searchProvider: string;
+  usedLiveSearch: boolean;
+  cacheHit: boolean;
+  citationsCount: number;
+  sources: ResearchCitation[];
+  confidenceLevel: string;
+  latencyMs: number;
+  estimatedTokens: number;
+  status: string;
+  errorMessage: string;
+  researchDate: string;
+  createdAt: string;
+}
+
+export interface ResearchProviderStatus {
+  geminiConfigured: boolean;
+  googleSearchGrounding: boolean;
+  embeddingsConfigured: boolean;
+  tavilyConfigured: boolean;
+  braveSearchConfigured: boolean;
+}
+
+export interface AdminResearchOverviewPayload {
+  config: ResearchConfigMap;
+  providers: ResearchProviderStatus;
+  metrics: {
+    totalQueries: number;
+    successfulQueries: number;
+    failedQueries: number;
+    cacheHits: number;
+    cacheHitRatePct: number;
+    citationCoveragePct: number;
+    avgLatencyMs: number;
+    estimatedTokensTotal: number;
+    estimatedCostUsd: number;
+    approvedSourcesCount: number;
+    enabledSourcesCount: number;
+    documentsCount: number;
+    globalDocumentsCount: number;
+    businessDocumentsCount: number;
+    chunksCount: number;
+    activeCacheEntries: number;
+    updatesDetectedCount: number;
+    lastUpdateCheckAt: string | null;
+  };
+  domainBreakdown: Array<{ domain: string; count: number }>;
+  recentErrors: Array<{ id: number; query: string; errorMessage: string; createdAt: string }>;
+}
+
+export interface FinancialCalcResult {
+  analysisType: string;
+  currency: string;
+  results: Record<string, unknown>;
+  formulas: Array<{ metric: string; formula: string }>;
+  steps: string[];
+  assumptions: string[];
+  warnings: string[];
+  disclaimer: string;
+}
+
 

@@ -161,6 +161,8 @@ export const aiMessages = pgTable('ai_messages', {
     .notNull(),
   role: text('role').notNull(), // 'user' | 'assistant'
   content: text('content').notNull(),
+  citationsJson: text('citations_json').notNull().default('[]'),
+  researchMetaJson: text('research_meta_json').notNull().default('{}'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -295,6 +297,8 @@ export const oscarMessages = pgTable('oscar_messages', {
   role: text('role').notNull(), // 'user' | 'assistant'
   content: text('content').notNull(),
   toolActionsJson: text('tool_actions_json').notNull().default('[]'),
+  citationsJson: text('citations_json').notNull().default('[]'),
+  researchMetaJson: text('research_meta_json').notNull().default('{}'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -368,4 +372,162 @@ export const founderInquiryReplies = pgTable('founder_inquiry_replies', {
   deliveryStatus: text('delivery_status').notNull().default('not_configured'), // 'sent' | 'not_configured' | 'failed'
   deliveryNote: text('delivery_note').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ---------------------------------------------------------------------------
+// OSCAR Global Expert Knowledge & Live Internet Intelligence Engine Tables
+// ---------------------------------------------------------------------------
+
+export const knowledgeSources = pgTable(
+  'knowledge_sources',
+  {
+    id: serial('id').primaryKey(),
+    name: text('name').notNull(),
+    domain: text('domain').notNull().unique(), // e.g. 'mca.gov.in'
+    baseUrl: text('base_url').notNull(),
+    jurisdiction: text('jurisdiction').notNull().default('Global'),
+    category: text('category').notNull().default('regulator'), // 'tax' | 'accounting' | 'corporate_law' | 'securities' | 'central_bank' | 'filings' | 'economics' | 'academic' | 'regulator'
+    authorityTier: text('authority_tier').notNull().default('1_official_regulator'), // '1_official_regulator' | '2_standard_setter' | '3_multilateral' | '4_academic' | '5_verified_media'
+    description: text('description').notNull().default(''),
+    enabled: boolean('enabled').notNull().default(true),
+    checkFrequencyHours: integer('check_frequency_hours').notNull().default(24),
+    lastCheckedAt: timestamp('last_checked_at'),
+    lastUpdateStatus: text('last_update_status').notNull().default('never_checked'), // 'never_checked' | 'ok' | 'update_detected' | 'failed'
+    lastError: text('last_error').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('knowledge_sources_jurisdiction_idx').on(table.jurisdiction),
+    index('knowledge_sources_category_idx').on(table.category),
+  ],
+);
+
+export const knowledgeDocuments = pgTable(
+  'knowledge_documents',
+  {
+    id: serial('id').primaryKey(),
+    scope: text('scope').notNull().default('global'), // 'global' | 'business'
+    businessId: integer('business_id').references(() => businesses.id, { onDelete: 'cascade' }),
+    uploadedByUserId: integer('uploaded_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    title: text('title').notNull(),
+    domain: text('domain').notNull().default('general'), // 'accounting' | 'finance' | 'corporate_law' | 'taxation' | 'auditing' | 'economics' | 'general'
+    jurisdiction: text('jurisdiction').notNull().default('Global'),
+    sourceName: text('source_name').notNull().default('Uploaded Reference'),
+    sourceUrl: text('source_url').notNull().default(''),
+    publicationDate: text('publication_date').notNull().default(''),
+    effectiveDate: text('effective_date').notNull().default(''),
+    versionNumber: integer('version_number').notNull().default(1),
+    parentDocumentId: integer('parent_document_id'),
+    isLatest: boolean('is_latest').notNull().default(true),
+    status: text('status').notNull().default('indexed'), // 'indexed' | 'processing' | 'failed' | 'archived'
+    contentHash: text('content_hash').notNull().default(''),
+    mimeType: text('mime_type').notNull().default('text/plain'),
+    rawSizeBytes: integer('raw_size_bytes').notNull().default(0),
+    extractedText: text('extracted_text').notNull().default(''),
+    summary: text('summary').notNull().default(''),
+    chunkCount: integer('chunk_count').notNull().default(0),
+    errorMessage: text('error_message').notNull().default(''),
+    licenseNote: text('license_note').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('knowledge_docs_scope_idx').on(table.scope),
+    index('knowledge_docs_business_idx').on(table.businessId),
+    index('knowledge_docs_domain_idx').on(table.domain),
+    index('knowledge_docs_jurisdiction_idx').on(table.jurisdiction),
+    index('knowledge_docs_latest_idx').on(table.isLatest),
+  ],
+);
+
+export const knowledgeChunks = pgTable(
+  'knowledge_chunks',
+  {
+    id: serial('id').primaryKey(),
+    documentId: integer('document_id')
+      .references(() => knowledgeDocuments.id, { onDelete: 'cascade' })
+      .notNull(),
+    chunkIndex: integer('chunk_index').notNull(),
+    sectionLabel: text('section_label').notNull().default(''),
+    content: text('content').notNull(),
+    tokenEstimate: integer('token_estimate').notNull().default(0),
+    embeddingJson: text('embedding_json').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('knowledge_chunks_doc_idx').on(table.documentId)],
+);
+
+export const knowledgeUpdateLogs = pgTable(
+  'knowledge_update_logs',
+  {
+    id: serial('id').primaryKey(),
+    sourceId: integer('source_id').references(() => knowledgeSources.id, {
+      onDelete: 'set null',
+    }),
+    sourceName: text('source_name').notNull(),
+    jurisdiction: text('jurisdiction').notNull().default('Global'),
+    status: text('status').notNull().default('checked_no_change'), // 'checked_no_change' | 'update_detected' | 'failed'
+    summary: text('summary').notNull().default(''),
+    detectedTitle: text('detected_title').notNull().default(''),
+    detectedUrl: text('detected_url').notNull().default(''),
+    publicationDate: text('publication_date').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('knowledge_update_logs_created_idx').on(table.createdAt)],
+);
+
+export const researchSessions = pgTable(
+  'research_sessions',
+  {
+    id: serial('id').primaryKey(),
+    scope: text('scope').notNull().default('business'), // 'business' | 'admin'
+    businessId: integer('business_id').references(() => businesses.id, {
+      onDelete: 'set null',
+    }),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    query: text('query').notNull(),
+    queryHash: text('query_hash').notNull(),
+    domain: text('domain').notNull().default('general'),
+    jurisdiction: text('jurisdiction').notNull().default('Global'),
+    modelUsed: text('model_used').notNull().default('gemini-helium'),
+    searchProvider: text('search_provider').notNull().default('gemini_google_search'),
+    usedLiveSearch: boolean('used_live_search').notNull().default(false),
+    cacheHit: boolean('cache_hit').notNull().default(false),
+    citationsCount: integer('citations_count').notNull().default(0),
+    sourcesJson: text('sources_json').notNull().default('[]'),
+    confidenceLevel: text('confidence_level').notNull().default('moderate'), // 'high' | 'moderate' | 'limited'
+    latencyMs: integer('latency_ms').notNull().default(0),
+    estimatedTokens: integer('estimated_tokens').notNull().default(0),
+    status: text('status').notNull().default('ok'), // 'ok' | 'failed'
+    errorMessage: text('error_message').notNull().default(''),
+    researchDate: text('research_date').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('research_sessions_created_idx').on(table.createdAt),
+    index('research_sessions_business_idx').on(table.businessId),
+    index('research_sessions_domain_idx').on(table.domain),
+  ],
+);
+
+export const researchCache = pgTable('research_cache', {
+  id: serial('id').primaryKey(),
+  cacheKey: text('cache_key').notNull().unique(),
+  domain: text('domain').notNull().default('general'),
+  jurisdiction: text('jurisdiction').notNull().default('Global'),
+  payloadJson: text('payload_json').notNull(),
+  hitCount: integer('hit_count').notNull().default(0),
+  expiresAt: timestamp('expires_at').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const researchConfig = pgTable('research_config', {
+  id: serial('id').primaryKey(),
+  configKey: text('config_key').notNull().unique(), // 'global'
+  valueJson: text('value_json').notNull(),
+  updatedBy: text('updated_by').notNull().default('system'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

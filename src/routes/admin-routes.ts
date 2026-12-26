@@ -1345,6 +1345,8 @@ adminRouter.post('/oscar/chat', async (req: AuthRequest, res: Response) => {
         role: 'assistant',
         content: result.reply,
         toolActionsJson: JSON.stringify(result.toolActions),
+        citationsJson: JSON.stringify(result.citations ?? []),
+        researchMetaJson: JSON.stringify(result.researchMeta ?? {}),
       })
       .returning();
 
@@ -1363,6 +1365,8 @@ adminRouter.post('/oscar/chat', async (req: AuthRequest, res: Response) => {
         toolActions: result.toolActions,
         pendingAction: result.pendingAction,
         navigateTo: result.navigateTo,
+        citations: result.citations ?? [],
+        researchMeta: result.researchMeta ?? null,
         createdAt: assistantMsg.createdAt.toISOString(),
       },
     });
@@ -1461,6 +1465,8 @@ adminRouter.post('/oscar/chat/stream', async (req: AuthRequest, res: Response) =
           role: 'assistant',
           content: result.reply,
           toolActionsJson: JSON.stringify(result.toolActions),
+          citationsJson: JSON.stringify(result.citations ?? []),
+          researchMetaJson: JSON.stringify(result.researchMeta ?? {}),
         })
         .returning();
 
@@ -1473,6 +1479,8 @@ adminRouter.post('/oscar/chat/stream', async (req: AuthRequest, res: Response) =
           toolActions: result.toolActions,
           pendingAction: result.pendingAction,
           navigateTo: result.navigateTo,
+          citations: result.citations ?? [],
+          researchMeta: result.researchMeta ?? null,
           createdAt: assistantMsg.createdAt.toISOString(),
         },
       });

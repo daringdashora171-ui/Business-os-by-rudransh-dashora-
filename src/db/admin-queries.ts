@@ -1028,17 +1028,35 @@ export async function listOscarMessages(adminUserId: number) {
       .limit(50);
     return rows.map((m) => {
       let parsed: Array<{ name: string; status: 'executed' | 'pending_confirmation'; summary?: string }> = [];
+      let citations: unknown[] = [];
+      let researchMeta: Record<string, unknown> | null = null;
       try {
         const raw = JSON.parse(m.toolActionsJson);
         if (Array.isArray(raw)) parsed = raw;
       } catch {
         parsed = [];
       }
+      try {
+        const rawC = JSON.parse(m.citationsJson || '[]');
+        if (Array.isArray(rawC)) citations = rawC;
+      } catch {
+        citations = [];
+      }
+      try {
+        const rawM = JSON.parse(m.researchMetaJson || '{}');
+        if (rawM && typeof rawM === 'object' && Object.keys(rawM).length > 0) {
+          researchMeta = rawM as Record<string, unknown>;
+        }
+      } catch {
+        researchMeta = null;
+      }
       return {
         id: m.id,
         role: m.role as 'user' | 'assistant',
         content: m.content,
         toolActions: parsed,
+        citations,
+        researchMeta,
         createdAt: m.createdAt.toISOString(),
       };
     });

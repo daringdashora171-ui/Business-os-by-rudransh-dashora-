@@ -8,7 +8,9 @@ import {
   logAuditEvent,
   saveCmsDraft,
 } from '../db/admin-queries.ts';
-import type { AdminSection, OscarPendingAction, OscarToolEvent } from '../types.ts';
+import { runFinancialAnalysis } from './financial-engine.ts';
+import { runExpertResearchQuery, searchKnowledgeBase } from './research-engine.ts';
+import type { AdminSection, OscarPendingAction, OscarToolEvent, ResearchCitation, ResearchMeta } from '../types.ts';
 
 const MODEL_NAME = 'gemini-3.5-flash-lite';
 
@@ -86,11 +88,56 @@ const OSCAR_TOOLS = [
       properties: {
         section: {
           type: 'string',
-          enum: ['overview', 'oscar', 'businesses', 'billing', 'cms', 'notifications', 'settings', 'security'],
+          enum: ['overview', 'users', 'oscar', 'research', 'founder_inbox', 'businesses', 'billing', 'cms', 'notifications', 'settings', 'security'],
           description: 'Target super admin panel tab',
         },
       },
       required: ['section'],
+    },
+  },
+  {
+    type: 'function' as const,
+    name: 'research_expert_knowledge',
+    description:
+      'Perform live internet-grounded expert research with verified citations across accounting (IFRS, Ind AS, US GAAP), auditing, global taxation (India GST/Income Tax/DTAA, US, UK, UAE, Canada, Australia), corporate law (Companies Act, SEBI, MCA), economics, and latest regulatory news.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Specific research question to verify' },
+        jurisdiction: { type: 'string', description: 'Country or jurisdiction (e.g. India, United States, Global)' },
+        forceLiveSearch: { type: 'boolean', description: 'True when latest online verification is essential' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    type: 'function' as const,
+    name: 'run_financial_analysis',
+    description:
+      'Execute deterministic financial calculations in TypeScript (ratios, DCF/WACC, NPV/IRR, break-even, bond valuation, Altman Z-Score).',
+    parameters: {
+      type: 'object',
+      properties: {
+        analysisType: {
+          type: 'string',
+          enum: ['financial_ratios', 'dcf_valuation', 'capital_budgeting', 'break_even', 'bond_valuation', 'credit_risk_zscore'],
+        },
+        inputs: { type: 'object' },
+      },
+      required: ['analysisType', 'inputs'],
+    },
+  },
+  {
+    type: 'function' as const,
+    name: 'search_knowledge_base',
+    description: 'Search the indexed global professional knowledge base for standards, laws, and official references.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        domain: { type: 'string', enum: ['accounting', 'finance', 'corporate_law', 'taxation', 'auditing', 'economics', 'general'] },
+      },
+      required: ['query'],
     },
   },
   {
@@ -121,6 +168,8 @@ export interface OscarTurnResult {
   toolActions: OscarToolEvent[];
   pendingAction: OscarPendingAction | null;
   navigateTo: AdminSection | null;
+  citations: ResearchCitation[];
+  researchMeta: ResearchMeta | null;
 }
 
 export async function runOscarTurn(params: {
@@ -132,6 +181,9 @@ export async function runOscarTurn(params: {
 }): Promise<OscarTurnResult> {
   const ai = getClient();
   const toolActions: OscarToolEvent[] = [];
+  const citations: ResearchCitation[] = [];
+  const seenUrls = new Set<string>();
+  let researchMeta: ResearchMeta | null = null;
   let pendingAction: OscarPendingAction | null = null;
   let navigateTo: AdminSection | null = null;
 
@@ -180,6 +232,8 @@ ${langDirective}`;
       toolActions,
       pendingAction,
       navigateTo,
+      citations,
+      researchMeta,
     };
   }
 
@@ -256,7 +310,7 @@ ${langDirective}`;
           output = { saved: true, published: false, note: 'Saved as draft in Website CMS -> Announcement Bar. Not published live.' };
           toolActions.push({ name: 'create_announcement_draft', status: 'executed', summary: 'Saved announcement draft in CMS' });
         } else if (call.name === 'navigate_admin_panel') {
-          const valid: AdminSection[] = ['overview', 'oscar', 'businesses', 'billing', 'cms', 'notifications', 'settings', 'security'];
+          const valid: AdminSection[] = ['overview', 'users', 'oscar', 'research', 'founder_inbox', 'businesses', 'billing', 'cms', 'notifications', 'settings', 'security'];
           const sec = String(args.section ?? 'overview') as AdminSection;
           if (valid.includes(sec)) {
             navigateTo = sec;
@@ -265,6 +319,72 @@ ${langDirective}`;
           } else {
             output = { error: 'Unknown admin section' };
           }
+        } else if (call.name === 'research_expert_knowledge') {
+          const researchQuery = String(args.query ?? params.prompt).trim();
+          const res = await runExpertResearchQuery({
+            scope: 'admin',
+            query: researchQuery,
+            language: params.language,
+            jurisdictionOverride: typeof args.jurisdiction === 'string' ? args.jurisdiction : undefined,
+            forceLiveSearch: typeof args.forceLiveSearch === 'boolean' ? args.forceLiveSearch : undefined,
+          });
+          researchMeta = res.meta;
+          for (const c of res.citations) {
+            const key = c.url || `${c.sourceType}:${c.title}:${c.sectionLabel ?? ''}`;
+            if (!seenUrls.has(key)) {
+              seenUrls.add(key);
+              citations.push(c);
+            }
+          }
+          output = {
+            answer: res.answer,
+            meta: res.meta,
+            citationsCount: res.citations.length,
+            topSources: res.citations.slice(0, 5).map((c) => ({ title: c.title, domain: c.domain, url: c.url, authorityTier: c.authorityTier })),
+          };
+          toolActions.push({
+            name: 'research_expert_knowledge',
+            status: 'executed',
+            summary: `Verified via ${res.citations.length} source${res.citations.length === 1 ? '' : 's'} (${res.meta.jurisdiction})`,
+          });
+        } else if (call.name === 'run_financial_analysis') {
+          const analysisType = String(args.analysisType ?? 'financial_ratios');
+          const inputs = args.inputs && typeof args.inputs === 'object' ? (args.inputs as Record<string, unknown>) : {};
+          const calc = runFinancialAnalysis(analysisType, inputs);
+          output = { calculation: calc };
+          toolActions.push({
+            name: 'run_financial_analysis',
+            status: 'executed',
+            summary: `Calculated ${analysisType.replace(/_/g, ' ')}`,
+          });
+        } else if (call.name === 'search_knowledge_base') {
+          const hits = await searchKnowledgeBase({
+            query: String(args.query ?? params.prompt),
+            businessId: null,
+            domain: typeof args.domain === 'string' ? args.domain : undefined,
+            limit: 5,
+          });
+          for (const h of hits.slice(0, 3)) {
+            const key = h.sourceUrl || `kb:${h.documentId}:${h.sectionLabel}`;
+            if (!seenUrls.has(key)) {
+              seenUrls.add(key);
+              citations.push({
+                title: `${h.title} (v${h.versionNumber})`,
+                url: h.sourceUrl || '',
+                domain: h.sourceName,
+                sourceType: 'knowledge_base',
+                authorityTier: 'internal_knowledge_base',
+                jurisdictionMatch: true,
+                publicationDate: h.publicationDate || undefined,
+                effectiveDate: h.effectiveDate || undefined,
+                sectionLabel: h.sectionLabel,
+                retrievedAt: new Date().toISOString().slice(0, 10),
+                snippet: h.content.slice(0, 180),
+              });
+            }
+          }
+          output = { count: hits.length, hits: hits.map((h) => ({ title: h.title, section: h.sectionLabel, jurisdiction: h.jurisdiction, excerpt: h.content.slice(0, 500) })) };
+          toolActions.push({ name: 'search_knowledge_base', status: 'executed', summary: `Matched ${hits.length} KB excerpts` });
         } else if (call.name === 'propose_business_action') {
           const actionType = String(args.actionType ?? '') as OscarPendingAction['type'];
           const businessId = Number(args.businessId);
@@ -347,6 +467,8 @@ ${langDirective}`;
     toolActions,
     pendingAction,
     navigateTo,
+    citations,
+    researchMeta,
   };
 }
 
@@ -370,7 +492,14 @@ export async function runOscarStreamTurn(params: {
     language: params.language,
   });
   if (params.signal?.aborted) {
-    return { reply: '', toolActions: result.toolActions, pendingAction: result.pendingAction, navigateTo: result.navigateTo };
+    return {
+      reply: '',
+      toolActions: result.toolActions,
+      pendingAction: result.pendingAction,
+      navigateTo: result.navigateTo,
+      citations: result.citations,
+      researchMeta: result.researchMeta,
+    };
   }
   for (const t of result.toolActions) {
     params.onTool?.(t);

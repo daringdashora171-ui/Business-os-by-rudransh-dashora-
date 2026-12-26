@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import type { ResearchCitation, ResearchMeta } from '../types.ts';
 
 const MODEL_NAME = 'gemini-helium';
 const FAST_MODEL_NAME = 'gemini-3.5-flash-lite';
@@ -318,6 +319,54 @@ export const BUSINESS_OSCAR_TOOLS = [
       required: ['section'],
     },
   },
+  {
+    type: 'function' as const,
+    name: 'research_expert_knowledge',
+    description:
+      'Perform live internet-grounded expert research with real verified source citations across accounting (IFRS, Ind AS, US GAAP), auditing (SA/ISA/PCAOB), taxation (India GST/Income Tax/DTAA, US, UK, UAE, Canada, Australia), corporate law (Companies Act, SEBI, MCA, governance), finance, economics, filings, or any current/latest news and regulatory updates.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Specific research question to verify' },
+        jurisdiction: { type: 'string', description: 'Applicable country or jurisdiction (e.g. India, United States, United Kingdom, United Arab Emirates, Global)' },
+        forceLiveSearch: { type: 'boolean', description: 'Set true when latest/current online verification is essential' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    type: 'function' as const,
+    name: 'run_financial_analysis',
+    description:
+      'Run exact deterministic financial calculations in TypeScript (never guess math). Supports financial_ratios, dcf_valuation, capital_budgeting (NPV/IRR/Payback), break_even, bond_valuation (price/duration/convexity), and credit_risk_zscore (Altman Z-Score).',
+    parameters: {
+      type: 'object',
+      properties: {
+        analysisType: {
+          type: 'string',
+          enum: ['financial_ratios', 'dcf_valuation', 'capital_budgeting', 'break_even', 'bond_valuation', 'credit_risk_zscore'],
+        },
+        inputs: {
+          type: 'object',
+          description: 'Numeric inputs matching the selected calculation type',
+        },
+      },
+      required: ['analysisType', 'inputs'],
+    },
+  },
+  {
+    type: 'function' as const,
+    name: 'search_knowledge_base',
+    description: 'Search uploaded global regulatory standards and this business workspace reference documents using hybrid semantic + keyword retrieval.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Search query or standard number' },
+        domain: { type: 'string', enum: ['accounting', 'finance', 'corporate_law', 'taxation', 'auditing', 'economics', 'general'] },
+      },
+      required: ['query'],
+    },
+  },
 ];
 
 export interface OscarStreamToolEvent {
@@ -332,15 +381,33 @@ export async function streamBusinessOscarChat(params: {
   prompt: string;
   language?: 'en-US' | 'hi-IN';
   todayDate: string;
-  executeTool: (name: string, args: Record<string, unknown>) => Promise<{ output: Record<string, unknown>; summary: string; navigateTo?: string }>;
+  executeTool: (
+    name: string,
+    args: Record<string, unknown>,
+  ) => Promise<{
+    output: Record<string, unknown>;
+    summary: string;
+    navigateTo?: string;
+    citations?: ResearchCitation[];
+    researchMeta?: ResearchMeta | null;
+  }>;
   onStatus?: (label: string) => void;
   onTool?: (event: OscarStreamToolEvent) => void;
   onNavigate?: (section: string) => void;
   onDelta: (chunk: string) => void;
   signal?: AbortSignal;
-}): Promise<{ reply: string; toolActions: OscarStreamToolEvent[]; navigateTo: string | null }> {
+}): Promise<{
+  reply: string;
+  toolActions: OscarStreamToolEvent[];
+  navigateTo: string | null;
+  citations: ResearchCitation[];
+  researchMeta: ResearchMeta | null;
+}> {
   const ai = getClient();
   const toolActions: OscarStreamToolEvent[] = [];
+  const citations: ResearchCitation[] = [];
+  const seenUrls = new Set<string>();
+  let researchMeta: ResearchMeta | null = null;
   let navigateTo: string | null = null;
 
   const formattedHistory = params.history
@@ -353,16 +420,18 @@ export async function streamBusinessOscarChat(params: {
       ? 'LANGUAGE: Respond warmly and naturally in Hindi (Devanagari script) unless the user clearly asks in English. Keep numbers, currency codes, and short business terms clean.'
       : 'LANGUAGE: Match the user\'s language naturally—English, Hindi (Devanagari), or Hinglish.';
 
-  const systemInstruction = `You are OSCAR — the real-time, human-like AI business companion inside BusinessOS.
+  const systemInstruction = `You are OSCAR — the real-time, human-like AI business companion & global expert research assistant inside BusinessOS.
 Today's date is ${params.todayDate}.
 Personality: warm, sharp, conversational, practical, honest, concise. Sound like a smart human co-founder—never stiff, robotic, or repetitive.
 Rules:
 1. Remember and build naturally on the previous conversation context (understand follow-ups like "what about last month?" or "make it shorter").
 2. Handle greetings, casual conversation, strategy questions, technical questions, and business requests naturally.
 3. Use the BusinessOS tools whenever the user asks for live revenue, expenses, transactions, customers, tasks, savings goals, or wants you to create a task or open a dashboard section.
-4. NEVER fabricate numbers or claim you performed an action unless a tool confirmed it.
-5. Keep replies focused, readable, and easy to follow (use brief bullets when helpful).
-6. When discussing financial forecasts or investment ideas, add a brief, calm note that they are estimates, not guaranteed financial or tax advice.
+4. For accounting (IFRS/Ind AS/US GAAP), auditing, taxation (India GST/Income Tax/DTAA, UK, US, UAE, Canada, Australia), corporate law (Companies Act, SEBI, MCA), economics, current rates, filings, or any latest/live regulatory question, CALL research_expert_knowledge so answers are grounded in verified sources.
+5. For ratios, DCF/WACC valuation, NPV/IRR, break-even, bond duration/convexity, or Altman Z-Score math, CALL run_financial_analysis rather than estimating numbers mentally.
+6. NEVER fabricate numbers, URLs, legal sections, citations, or claim you performed an action unless a tool confirmed it.
+7. Clearly separate current verified facts from historical rules, estimates, and uncertainties. Never mix tax/law jurisdictions. Include a calm reminder that high-stakes tax/audit/legal/investment decisions require a certified professional.
+8. Keep replies focused, readable, and easy to follow (use brief bullets when helpful).
 ${languageRule}
 
 LIVE WORKSPACE SNAPSHOT:
@@ -384,7 +453,7 @@ ${params.businessContext}`;
   });
 
   if (params.signal?.aborted) {
-    return { reply: '', toolActions, navigateTo };
+    return { reply: '', toolActions, navigateTo, citations, researchMeta };
   }
 
   const functionCalls = (turn1.steps ?? []).filter(
@@ -400,7 +469,7 @@ ${params.businessContext}`;
       const piece = words.slice(i, i + 3).join('');
       params.onDelta(piece);
     }
-    return { reply: text, toolActions, navigateTo };
+    return { reply: text, toolActions, navigateTo, citations, researchMeta };
   }
 
   // Execute authorized BusinessOS tools
@@ -408,7 +477,17 @@ ${params.businessContext}`;
     functionCalls.map(async (call) => {
       const args = (call.arguments ?? {}) as Record<string, unknown>;
       params.onStatus?.(
-        params.language === 'hi-IN' ? 'आपका डेटा देख रहे हैं…' : `Checking ${call.name.replace(/_/g, ' ')}…`,
+        call.name === 'research_expert_knowledge'
+          ? params.language === 'hi-IN'
+            ? 'विश्वसनीय स्रोतों और इंटरनेट से जाँच रहे हैं…'
+            : 'Researching verified live sources…'
+          : call.name === 'run_financial_analysis'
+            ? params.language === 'hi-IN'
+              ? 'सटीक वित्तीय गणना कर रहे हैं…'
+              : 'Running deterministic financial math…'
+            : params.language === 'hi-IN'
+              ? 'आपका डेटा देख रहे हैं…'
+              : `Checking ${call.name.replace(/_/g, ' ')}…`,
       );
       try {
         const res = await params.executeTool(call.name, args);
@@ -418,6 +497,18 @@ ${params.businessContext}`;
         if (res.navigateTo) {
           navigateTo = res.navigateTo;
           params.onNavigate?.(res.navigateTo);
+        }
+        if (Array.isArray(res.citations)) {
+          for (const c of res.citations) {
+            const key = c.url || `${c.sourceType}:${c.title}:${c.sectionLabel ?? ''}`;
+            if (!seenUrls.has(key)) {
+              seenUrls.add(key);
+              citations.push(c);
+            }
+          }
+        }
+        if (res.researchMeta) {
+          researchMeta = res.researchMeta;
         }
         return {
           type: 'function_result' as const,
@@ -439,7 +530,7 @@ ${params.businessContext}`;
   );
 
   if (params.signal?.aborted) {
-    return { reply: '', toolActions, navigateTo };
+    return { reply: '', toolActions, navigateTo, citations, researchMeta };
   }
 
   // Turn 2: real SSE stream from Gemini
@@ -468,7 +559,7 @@ ${params.businessContext}`;
   }
 
   const finalReply = fullReply.trim() || (params.language === 'hi-IN' ? 'हो गया! मैंने जानकारी चेक कर ली है।' : 'Done! I checked your workspace.');
-  return { reply: finalReply, toolActions, navigateTo };
+  return { reply: finalReply, toolActions, navigateTo, citations, researchMeta };
 }
 
 export interface ParsedVoiceTransaction {
